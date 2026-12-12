@@ -1,0 +1,17 @@
+<%
+const body = data.components
+    .map((comp) => indent(include('/disgo/components.go.ejs', {comp: comp}), 4) + ',')
+    .join('\n');
+
+// Go code is indented with tabs; templates build it with 4 spaces.
+const toTabs = (text) => text.replace(/^(?: {4})+/gm, (m) => '\t'.repeat(m.length / 4));
+-%>
+<%- toTabs(`package main
+
+import (
+    "github.com/disgoorg/disgo/discord"
+)
+
+// Send it with e.g. client.Rest.CreateMessage(channelID, message)
+var message = discord.NewMessageCreateV2(${body ? '\n' + body + '\n' : ''})
+`) -%>
