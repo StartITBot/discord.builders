@@ -84,6 +84,12 @@ export const libs: {
         name: 'C#: Discord.Net Component Designer',
         language: 'csharp',
         path: '/discord-net-component-designer-csharp-code-generator'
+    },
+
+    disgo: {
+        name: 'Go: disgo',
+        language: 'go',
+        path: '/disgo-go-code-generator',
     }
 };
 

@@ -1,0 +1,126 @@
+<%
+// Renders a single component (and its children) as a disgo expression.
+// Everything is built in JS so Go's trailing-comma rules are easy to get right.
+
+const str = (s) => JSON.stringify(s ?? '');
+
+// fn(\n\targ,\n\targ,\n)
+function call(name, args) {
+    if (!args.length) return name + '()';
+    return name + '(\n' + args.map((a) => indent(a, 4) + ',').join('\n') + '\n)';
+}
+
+// discord.Foo{\n\tKey: value,\n} with gofmt-style alignment
+function struct(name, fields) {
+    const entries = Object.entries(fields);
+    if (!entries.length) return name + '{}';
+    const width = Math.max(...entries.map(([k]) => k.length));
+    return name + '{\n' + entries.map(([k, v]) => '    ' + (k + ':').padEnd(width + 2) + v + ',').join('\n') + '\n}';
+}
+
+function emoji(e) {
+    if (e.id) {
+        const fields = [`ID: ${e.id}`];
+        if (e.name) fields.push(`Name: ${str(e.name)}`);
+        if (e.animated) fields.push('Animated: true');
+        return `discord.ComponentEmoji{${fields.join(', ')}}`;
+    }
+    return `discord.NewComponentEmoji(${str(e.name)})`;
+}
+
+const hasEmoji = (e) => e && (e.id || e.name);
+
+function button(c) {
+    const ctors = {
+        1: 'discord.NewPrimaryButton',
+        2: 'discord.NewSecondaryButton',
+        3: 'discord.NewSuccessButton',
+        4: 'discord.NewDangerButton',
+    };
+    let out;
+    if (c.style === 5) out = `discord.NewLinkButton(${str(c.label)}, ${str(c.url)})`;
+    else if (c.style === 6) out = `discord.NewPremiumButton(${c.sku_id || 0})`;
+    else out = `${ctors[c.style] ?? ctors[2]}(${str(c.label)}, ${str(c.custom_id)})`;
+
+    if (hasEmoji(c.emoji)) out += `.WithEmoji(${emoji(c.emoji)})`;
+    if (c.disabled) out += '.AsDisabled()';
+    return out;
+}
+
+function selectOption(o) {
+    let out = `discord.NewStringSelectMenuOption(${str(o.label)}, ${str(o.value)})`;
+    if (o.description) out += `.WithDescription(${str(o.description)})`;
+    if (hasEmoji(o.emoji)) out += `.WithEmoji(${emoji(o.emoji)})`;
+    if (o.default) out += '.WithDefault(true)';
+    return out;
+}
+
+function selectMenu(c) {
+    const ctors = {
+        5: 'discord.NewUserSelectMenu',
+        6: 'discord.NewRoleSelectMenu',
+        7: 'discord.NewMentionableSelectMenu',
+        8: 'discord.NewChannelSelectMenu',
+    };
+    let out = c.type === 3
+        ? call('discord.NewStringSelectMenu', [str(c.custom_id), str(c.placeholder), ...(c.options ?? []).map(selectOption)])
+        : `${ctors[c.type]}(${str(c.custom_id)}, ${str(c.placeholder)})`;
+
+    if (typeof c.min_values === 'number' && c.min_values !== 1) out += `.WithMinValues(${c.min_values})`;
+    if (typeof c.max_values === 'number' && c.max_values !== 1) out += `.WithMaxValues(${c.max_values})`;
+    if (c.disabled) out += '.AsDisabled()';
+    return out;
+}
+
+function mediaGalleryItem(i) {
+    const fields = {Media: `discord.UnfurledMediaItem{URL: ${str(i.media?.url)}}`};
+    if (i.description) fields.Description = str(i.description);
+    if (i.spoiler) fields.Spoiler = 'true';
+    return struct('discord.MediaGalleryItem', fields);
+}
+
+function render(c) {
+    switch (c.type) {
+        case 1:
+            return call('discord.NewActionRow', (c.components ?? []).map(render));
+        case 2:
+            return button(c);
+        case 3: case 5: case 6: case 7: case 8:
+            return selectMenu(c);
+        case 9: {
+            let out = call('discord.NewSection', (c.components ?? []).map(render));
+            if (c.accessory) out += `.WithAccessory(${render(c.accessory)})`;
+            return out;
+        }
+        case 10:
+            return `discord.NewTextDisplay(${str(c.content)})`;
+        case 11: {
+            let out = `discord.NewThumbnail(${str(c.media?.url)})`;
+            if (c.description) out += `.WithDescription(${str(c.description)})`;
+            if (c.spoiler) out += '.WithSpoiler(true)';
+            return out;
+        }
+        case 12:
+            return call('discord.NewMediaGallery', (c.items ?? []).map(mediaGalleryItem));
+        case 13: {
+            let out = `discord.NewFileComponent(${str(c.file?.url)})`;
+            if (c.spoiler) out += '.WithSpoiler(true)';
+            return out;
+        }
+        case 14: {
+            let out = c.spacing === 2 ? 'discord.NewLargeSeparator()' : 'discord.NewSmallSeparator()';
+            if (c.divider === false) out += '.WithDivider(false)';
+            return out;
+        }
+        case 17: {
+            let out = call('discord.NewContainer', (c.components ?? []).map(render));
+            if (typeof c.accent_color === 'number') out += `.WithAccentColor(0x${c.accent_color.toString(16).toUpperCase().padStart(6, '0')})`;
+            if (c.spoiler) out += '.WithSpoiler(true)';
+            return out;
+        }
+        default:
+            return `nil /* TODO: unsupported component type ${c.type} */`;
+    }
+}
+-%>
+<%- render(data.comp) -%>
